@@ -1,0 +1,94 @@
+name: Extract server ZIP for private review
+
+on:
+  push:
+    branches: [inspect-server-zip]
+    paths:
+      - ".github/workflows/extract-server-sources.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract reviewable source files (exclude secrets and runtime data)
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import PurePosixPath
+          import os
+          import re
+          import zipfile
+
+          archive = "12.zip"
+          output = "_server_extract"
+          allowed = {
+              ".py", ".html", ".htm", ".js", ".css", ".txt", ".md",
+              ".ps1", ".bat", ".json", ".toml", ".ini", ".yaml",
+              ".yml", ".sh", ".conf", ".cfg", ".xml"
+          }
+          blocked_dirs = {
+              ".git", ".venv", "venv", "__pycache__", "node_modules",
+              "data", "database", "databases", "logs", "log", "uploads",
+              "upload", "cache", "caches", "models", "checkpoints",
+              "secrets", "private", "certs", "certificates"
+          }
+          blocked_name = re.compile(
+              r"(^\.env($|\.)|secret|credential|token|api[_-]?key|"
+              r"password|passwd|\.pem$|\.key$|\.p12$|\.pfx$|"
+              r"\.sqlite?$|\.db$|\.log$)",
+              re.IGNORECASE
+          )
+          os.makedirs(output, exist_ok=True)
+          kept, skipped = [], []
+          total = 0
+          with zipfile.ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  if info.is_dir():
+                      continue
+                  raw = info.filename.replace("\\", "/")
+                  p = PurePosixPath(raw)
+                  if p.is_absolute() or ".." in p.parts or not p.parts:
+                      skipped.append((info.filename, "unsafe path"))
+                      continue
+                  name = p.name
+                  if any(part.lower() in blocked_dirs for part in p.parts[:-1]):
+                      skipped.append((info.filename, "runtime/private directory"))
+                      continue
+                  if blocked_name.search(name):
+                      skipped.append((info.filename, "secret or runtime file pattern"))
+                      continue
+                  if p.suffix.lower() not in allowed:
+                      skipped.append((info.filename, "not a reviewable source extension"))
+                      continue
+                  if info.file_size > 5_000_000 or total + info.file_size > 30_000_000:
+                      skipped.append((info.filename, "size limit"))
+                      continue
+                  dest = os.path.join(output, *p.parts)
+                  os.makedirs(os.path.dirname(dest), exist_ok=True)
+                  with zf.open(info) as src, open(dest, "wb") as dst:
+                      dst.write(src.read())
+                  total += info.file_size
+                  kept.append((info.filename, info.file_size))
+          print("EXTRACTED SOURCE FILES:")
+          for name, size in kept:
+              print(f"KEEP\t{size}\t{name}")
+          print("SKIPPED FILES:")
+          for name, reason in skipped:
+              print(f"SKIP\t{reason}\t{name}")
+          if not kept:
+              raise SystemExit("No reviewable source files were found in 12.zip.")
+          PY
+
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-source-review
+          path: _server_extract/
+          if-no-files-found: error
+          retention-days: 2
