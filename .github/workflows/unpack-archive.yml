@@ -1,4 +1,4 @@
-name: Inspect bundled server source
+name: Patch and validate bundled ScamShield server
 
 on:
   push:
@@ -6,32 +6,81 @@ on:
       - feat/chat-screen-url-analysis-20261209
     paths:
       - .github/workflows/unpack-archive.yml
+      - .github/scripts/patch_server_archive.py
+      - .github/scripts/test_video_url_apis.py
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  extract:
+  patch-test-package:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout archive repository
+      - name: Checkout server archive repository
         uses: actions/checkout@v4
 
-      - name: Extract source archive without executing it
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract original archive and apply reviewed source changes
         shell: bash
         run: |
           set -euo pipefail
           test -s 12.zip
           mkdir -p extracted
           unzip -q 12.zip -d extracted
-          echo "Extracted file inventory:"
-          find extracted -type f -printf '%P %s bytes\n' | sort
-          test -n "$(find extracted -type f -print -quit)"
+          python .github/scripts/patch_server_archive.py extracted
+          SERVER_DIR="$(dirname "$(find extracted -type f -path '*/server/server.py' -print -quit)")"
+          test -n "$SERVER_DIR"
+          mkdir -p "$SERVER_DIR/tests"
+          cp .github/scripts/test_video_url_apis.py "$SERVER_DIR/tests/test_video_url_apis.py"
 
-      - name: Upload extracted source for review
+          # Never ship a session-signing secret, a live database, local .env, or bytecode in a public source archive.
+          find extracted -type f \( -name 'secret.key' -o -name 'scamshield.db' -o -name '.env' -o -name '*.pyc' \) -delete
+          find extracted -type d -name '__pycache__' -prune -exec rm -rf {} +
+          mkdir -p "$SERVER_DIR/data"
+          touch "$SERVER_DIR/data/.gitkeep"
+          echo "Sanitized archive file inventory:"
+          find extracted -type f -printf '%P %s bytes\n' | sort
+
+      - name: Install server requirements and run test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          SERVER_DIR="$(dirname "$(find extracted -type f -path '*/server/server.py' -print -quit)")"
+          cd "$SERVER_DIR"
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m py_compile server.py
+          python -m unittest discover -s tests -v
+
+      - name: Repack sanitized server archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd extracted && zip -qr "$GITHUB_WORKSPACE/12.patched.zip" .)
+          mv 12.patched.zip 12.zip
+          test -s 12.zip
+
+      - name: Upload patched server archive
         uses: actions/upload-artifact@v4
         with:
-          name: server-8-12-source-review
-          path: extracted/
+          name: scamshield-server-patched
+          path: 12.zip
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+
+      - name: Commit updated archive to feature branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add 12.zip
+          if git diff --cached --quiet; then
+            echo "No archive changes to commit."
+            exit 0
+          fi
+          git commit -m "Add VirusTotal and video endpoints; sanitize public archive"
+          git push origin HEAD:feat/chat-screen-url-analysis-20261209
