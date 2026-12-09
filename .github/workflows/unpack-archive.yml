@@ -1,5 +1,6 @@
 name: Patch and validate bundled ScamShield server
 # Re-runs when either archive patcher or its API tests change.
+# Re-run after the package commit was blocked by a concurrent branch update.
 
 on:
   push:
