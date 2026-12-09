@@ -47,47 +47,20 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Tests can initialize a database, session key and Python bytecode.
-          # Remove these only AFTER tests have finished so they cannot be recreated before packaging.
-          find extracted -type f \(
-            -name 'secret.key' -o
-            -name 'scamshield.db' -o
-            -name 'scamshield.db-wal' -o
-            -name 'scamshield.db-shm' -o
-            -name '*.sqlite' -o
-            -name '*.sqlite3' -o
-            -name '.env' -o
-            -name '*.pyc'
-          \) -delete
-
-          find extracted -type d \(
-            -name '.venv' -o
-            -name 'venv' -o
-            -name '__pycache__' -o
-            -name '.pytest_cache' -o
-            -name '.mypy_cache'
-          \) -prune -exec rm -rf {} +
+          # Test startup can generate a local SQLite database, session key and Python bytecode.
+          # Remove them AFTER tests so they cannot be recreated before packaging.
+          find extracted -type f \( -name 'secret.key' -o -name 'scamshield.db' -o -name 'scamshield.db-wal' -o -name 'scamshield.db-shm' -o -name '*.sqlite' -o -name '*.sqlite3' -o -name '.env' -o -name '*.pyc' \) -delete
+          find extracted -type d \( -name '.venv' -o -name 'venv' -o -name '__pycache__' -o -name '.pytest_cache' -o -name '.mypy_cache' \) -prune -exec rm -rf {} +
 
           echo "Final source inventory:"
           find extracted -type f -printf '%P %s bytes\n' | sort
 
-          if find extracted -type f \(
-            -name 'secret.key' -o
-            -name 'scamshield.db' -o
-            -name '*.sqlite' -o
-            -name '*.sqlite3' -o
-            -name '.env' -o
-            -name '*.pyc'
-          \) -print -quit | grep -q .; then
+          if find extracted -type f \( -name 'secret.key' -o -name 'scamshield.db' -o -name '*.sqlite' -o -name '*.sqlite3' -o -name '.env' -o -name '*.pyc' \) -print -quit | grep -q .; then
             echo "Refusing to publish: private runtime state remains in the source tree."
             exit 1
           fi
 
-          if find extracted -type d \(
-            -name '.venv' -o
-            -name 'venv' -o
-            -name '__pycache__'
-          \) -print -quit | grep -q .; then
+          if find extracted -type d \( -name '.venv' -o -name 'venv' -o -name '__pycache__' \) -print -quit | grep -q .; then
             echo "Refusing to publish: virtual environment or bytecode cache remains."
             exit 1
           fi
