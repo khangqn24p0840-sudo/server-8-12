@@ -1,0 +1,37 @@
+name: Inspect bundled server source
+
+on:
+  push:
+    branches:
+      - feat/chat-screen-url-analysis-20261209
+    paths:
+      - .github/workflows/unpack-archive.yml
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout archive repository
+        uses: actions/checkout@v4
+
+      - name: Extract source archive without executing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s 12.zip
+          mkdir -p extracted
+          unzip -q 12.zip -d extracted
+          echo "Extracted file inventory:"
+          find extracted -type f -printf '%P %s bytes\n' | sort
+          test -n "$(find extracted -type f -print -quit)"
+
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-8-12-source-review
+          path: extracted/
+          if-no-files-found: error
+          retention-days: 1
