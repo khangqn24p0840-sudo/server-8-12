@@ -62,29 +62,21 @@ def patch_server(server_path: Path) -> None:
 
 def patch_readme(readme_path: Path) -> None:
     text = readme_path.read_text(encoding="utf-8")
-    tick = chr(96)\n    anchor = "Endpoint " + tick + "/api/chat" + tick + " và giao diện chatbot thông thường vẫn giữ giao thức cũ, độc lập với endpoint theo dõi chat.\\n"
-    addition = (
-        anchor
-        + "\n### Kiểm tra URL bằng VirusTotal\n\n"
-        + "POST /api/scan/url yêu cầu đăng nhập và chỉ được app gọi sau khi người dùng bật đồng ý chia sẻ URL riêng. "
-        + "Cấu hình VIRUSTOTAL_API_KEY trong .env/môi trường server; không đưa khóa vào APK. "
-        + "Server kiểm tra định dạng URL, từ chối địa chỉ nội bộ, gửi URL tới VirusTotal và trả số nguồn phát hiện độc hại/nghi ngờ. "
-        + "VirusTotal có thể trả trạng thái đang quét; chưa có kết quả không đồng nghĩa URL an toàn. Server không lưu URL hoặc nội dung chat.\n"
-        + "\n### Video call\n\n"
-        + "POST /api/analyze/video nhận 3–12 ảnh crop khuôn mặt đã lấy mẫu, tổng dữ liệu tối đa 3 MB, "
-        + "chỉ từ phiên MediaProjection do người dùng chủ động cấp quyền và khi tùy chọn AI video đã bật. "
-        + "Server không lưu ảnh. Đây là đánh giá AI trên một số khung rời rạc, không phải kết luận deepfake đã được xác thực; độ tin cậy luôn được giữ thận trọng khi số mẫu ít.\n"
+    text += (
+        "\\n\\n### VirusTotal URL checking\\n\\n"
+        + "The authenticated POST endpoint /api/scan/url accepts a visible HTTP(S) URL only after the app's separate user opt-in. "
+        + "Configure VIRUSTOTAL_API_KEY in the server environment or .env file. The key is never embedded in the Android APK. "
+        + "Private/local addresses are rejected. A pending result means VirusTotal has not finished scanning; no detections do not prove a URL is safe. "
+        + "The server does not store the submitted URL.\\n"
+        + "\\n### Video call analysis\\n\\n"
+        + "POST /api/analyze/video accepts 3 to 12 sampled face crops, up to 3 MB total, from a MediaProjection session explicitly started by the user. "
+        + "Images are not stored. Sparse samples are only an AI indicator, not a validated deepfake determination.\\n"
+        + "\\n### Security\\n\\n"
+        + "Do not include data/secret.key, data/scamshield.db, .env files, or API keys in a public ZIP. "
+        + "If a session-signing secret was exposed, set a new long random SECRET_KEY in .env; existing sessions will need to sign in again. "
+        + "The database is initialized automatically on first start, so back up any private server database separately before replacing a local deployment.\\n"
     )
-    text = replace_once(text, anchor, addition, "README API sections")
-    marker = "Các địa chỉ kiểm tra trên máy server:\n"
-    security_note = (
-        "Lưu ý bảo mật: không đưa data/secret.key, data/scamshield.db, .env hoặc API key vào ZIP công khai. "
-        + "Nếu khóa ký phiên từng bị công khai, hãy đặt một SECRET_KEY mới, dài và ngẫu nhiên trong .env; "
-        + "việc này làm các phiên đăng nhập cũ hết hiệu lực.\n\n"
-    )
-    text = replace_once(text, marker, security_note + marker, "README security note")
     readme_path.write_text(text, encoding="utf-8")
-
 
 def main() -> None:
     parser = argparse.ArgumentParser()
