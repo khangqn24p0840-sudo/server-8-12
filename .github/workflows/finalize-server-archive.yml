@@ -1,0 +1,142 @@
+name: Finalize and redact ScamShield server archive
+
+on:
+  push:
+    branches:
+      - feat/chat-screen-url-analysis-20261209
+    paths:
+      - .github/workflows/finalize-server-archive.yml
+
+permissions:
+  contents: write
+
+jobs:
+  test-redact-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract current server archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s 12.zip
+          mkdir -p extracted
+          unzip -q 12.zip -d extracted
+          SERVER_FILE="$(find extracted -type f -path '*/server/server.py' -print -quit)"
+          test -n "$SERVER_FILE"
+          echo "SERVER_DIR=$(dirname "$SERVER_FILE")" >> "$GITHUB_ENV"
+
+      - name: Install requirements, compile and run all server tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SERVER_DIR"
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m py_compile server.py
+          python -m unittest discover -s tests -v
+
+      - name: Redact example credentials and remove runtime data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          examples = list(Path("extracted").rglob(".env.example"))
+          if len(examples) != 1:
+              raise SystemExit(f"Expected one .env.example; found {len(examples)}")
+
+          path = examples[0]
+          text = path.read_text(encoding="utf-8")
+          keys = (
+              "GROQ_API_KEY",
+              "GEMINI_API_KEY",
+              "OPENROUTER_API_KEY",
+              "ADMIN_KEY",
+              "VIETQR_API_KEY",
+              "SECRET_KEY",
+              "VIRUSTOTAL_API_KEY",
+          )
+          for key in keys:
+              pattern = re.compile(rf"(?m)^{re.escape(key)}=.*$")
+              if pattern.search(text):
+                  text = pattern.sub(f"{key}=", text)
+              elif key == "VIRUSTOTAL_API_KEY":
+                  text += "\n# Optional: server-side VirusTotal URL scanning (never place this key in the Android APK).\nVIRUSTOTAL_API_KEY=\n"
+          path.write_text(text, encoding="utf-8")
+          print("Redacted example credential values; retained only variable names.")
+
+          # Test startup can generate a local database, a session-signing key and bytecode.
+          # Remove after all tests have finished so these files cannot be recreated before packaging.
+          for item in Path("extracted").rglob("*"):
+              if item.is_file() and (
+                  item.name in {"secret.key", "scamshield.db", "scamshield.db-wal", "scamshield.db-shm", ".env"}
+                  or item.suffix.lower() in {".sqlite", ".sqlite3", ".pyc"}
+              ):
+                  item.unlink(missing_ok=True)
+
+          for item in sorted(Path("extracted").rglob("*"), reverse=True):
+              if item.is_dir() and item.name in {".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache"}:
+                  import shutil
+                  shutil.rmtree(item, ignore_errors=True)
+          PY
+
+          echo "Final source inventory:"
+          find extracted -type f -printf '%P %s bytes\n' | sort
+
+          if grep -Eq '^(GROQ_API_KEY|GEMINI_API_KEY|OPENROUTER_API_KEY|ADMIN_KEY|VIETQR_API_KEY|SECRET_KEY|VIRUSTOTAL_API_KEY)=.+' "$(find extracted -name .env.example -print -quit)"; then
+            echo "Refusing to publish: .env.example still contains a credential value."
+            exit 1
+          fi
+
+          if find extracted -type f \( -name 'secret.key' -o -name 'scamshield.db' -o -name '*.sqlite' -o -name '*.sqlite3' -o -name '.env' -o -name '*.pyc' \) -print -quit | grep -q .; then
+            echo "Refusing to publish: private runtime state remains."
+            exit 1
+          fi
+
+          if find extracted -type d \( -name '.venv' -o -name 'venv' -o -name '__pycache__' \) -print -quit | grep -q .; then
+            echo "Refusing to publish: virtual environment or bytecode cache remains."
+            exit 1
+          fi
+
+      - name: Repack and verify archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd extracted && zip -qr "$GITHUB_WORKSPACE/12.sanitized.zip" .)
+          if unzip -Z1 "$GITHUB_WORKSPACE/12.sanitized.zip" | grep -Eiq '(^|/)(secret\.key|scamshield\.db|\.env|\.venv|venv|__pycache__)(/|$)|\.pyc$|\.sqlite3?$'; then
+            echo "Refusing to publish: private or runtime file found inside ZIP."
+            exit 1
+          fi
+          test -s "$GITHUB_WORKSPACE/12.sanitized.zip"
+          mv "$GITHUB_WORKSPACE/12.sanitized.zip" "$GITHUB_WORKSPACE/12.zip"
+
+      - name: Upload sanitized server archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScamShield-server-sanitized
+          path: 12.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Commit sanitized archive to feature branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add 12.zip
+          if git diff --cached --quiet; then
+            echo "Sanitized archive already matches branch."
+            exit 0
+          fi
+          git commit -m "Remove example credentials and private runtime data from server archive"
+          git push origin HEAD:refs/heads/feat/chat-screen-url-analysis-20261209
