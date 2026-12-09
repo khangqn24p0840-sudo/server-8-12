@@ -62,7 +62,7 @@ def patch_server(server_path: Path) -> None:
 
 def patch_readme(readme_path: Path) -> None:
     text = readme_path.read_text(encoding="utf-8")
-    anchor = "Endpoint /api/chat và giao diện chatbot thông thường vẫn giữ giao thức cũ, độc lập với endpoint theo dõi chat.\n"
+    tick = chr(96)\n    anchor = "Endpoint " + tick + "/api/chat" + tick + " và giao diện chatbot thông thường vẫn giữ giao thức cũ, độc lập với endpoint theo dõi chat.\\n"
     addition = (
         anchor
         + "\n### Kiểm tra URL bằng VirusTotal\n\n"
