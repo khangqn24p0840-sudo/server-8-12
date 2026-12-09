@@ -72,8 +72,10 @@ class VideoAndVirusTotalApiTests(unittest.TestCase):
             "confidence": "HIGH",
             "note": "Một số thay đổi hình học khuôn mặt giữa các mẫu cần kiểm tra thêm.",
         }, ensure_ascii=False)
-        with patch.object(server, "provider_is_configured", return_value=True), \\
-             patch.object(server, "ai_generate", return_value=raw) as ai_call:
+        with (
+            patch.object(server, "provider_is_configured", return_value=True),
+            patch.object(server, "ai_generate", return_value=raw) as ai_call,
+        ):
             response = self.client.post(
                 "/api/analyze/video",
                 json={"duration_ms": 4400, "frames": [self._frame(0), self._frame(2200), self._frame(4400)]},
@@ -109,8 +111,10 @@ class VideoAndVirusTotalApiTests(unittest.TestCase):
 
     def test_virustotal_rejects_private_addresses_without_network_request(self):
         headers = self.register()
-        with patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"), \\
-             patch.object(server.urllib.request, "urlopen") as urlopen:
+        with (
+            patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"),
+            patch.object(server.urllib.request, "urlopen") as urlopen,
+        ):
             response = self.client.post("/api/scan/url", json={"url": "http://127.0.0.1/admin"}, headers=headers)
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
@@ -120,8 +124,10 @@ class VideoAndVirusTotalApiTests(unittest.TestCase):
         report = {"data": {"attributes": {"last_analysis_stats": {
             "malicious": 3, "suspicious": 1, "harmless": 55, "undetected": 8,
         }}}}
-        with patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"), \\
-             patch.object(server.urllib.request, "urlopen", return_value=_FakeResponse(report)) as urlopen:
+        with (
+            patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"),
+            patch.object(server.urllib.request, "urlopen", return_value=_FakeResponse(report)) as urlopen,
+        ):
             response = self.client.post("/api/scan/url", json={"url": "https://example.com/login"}, headers=headers)
         self.assertEqual(response.status_code, 200, response.get_json())
         payload = response.get_json()
@@ -137,8 +143,10 @@ class VideoAndVirusTotalApiTests(unittest.TestCase):
         headers = self.register()
         missing = server.urllib.error.HTTPError("https://www.virustotal.com/api/v3/urls/id", 404, "missing", {}, None)
         submitted = {"data": {"id": "analysis-123"}}
-        with patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"), \\
-             patch.object(server.urllib.request, "urlopen", side_effect=[missing, _FakeResponse(submitted)]) as urlopen:
+        with (
+            patch.object(server, "VIRUSTOTAL_API_KEY", "test-key"),
+            patch.object(server.urllib.request, "urlopen", side_effect=[missing, _FakeResponse(submitted)]) as urlopen,
+        ):
             response = self.client.post("/api/scan/url", json={"url": "https://new-domain.example/landing"}, headers=headers)
         self.assertEqual(response.status_code, 202, response.get_json())
         self.assertEqual(response.get_json()["verdict"], "pending")
